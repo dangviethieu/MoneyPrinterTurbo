@@ -94,12 +94,40 @@ def generate_audio(task_id, params, video_script):
             )
         else:
             logger.info("no custom audio file provided, using TTS to generate audio.")
+
+        tts_server = getattr(params, "tts_server", None) or config.ui.get(
+            "tts_server", "azure-tts-v1"
+        )
+        if tts_server == "vieneu":
+            ref = getattr(params, "vieneu_ref_audio", None) or config.ui.get(
+                "vieneu_ref_audio", ""
+            )
+            ref = (ref or "").strip()
+            if not ref or not os.path.isfile(ref):
+                sm.state.update_task(task_id, state=const.TASK_STATE_FAILED)
+                logger.error(
+                    "vieneu: set a valid reference audio file (vieneu_ref_audio)."
+                )
+                return None, None, None
+            audio_file = path.join(utils.task_dir(task_id), "audio.wav")
+            if not voice.vieneu_synthesize(video_script, ref, audio_file):
+                sm.state.update_task(task_id, state=const.TASK_STATE_FAILED)
+                logger.error("failed to generate audio with Vieneu.")
+                return None, None, None
+            audio_duration = math.ceil(voice.get_audio_duration(audio_file))
+            if audio_duration == 0:
+                sm.state.update_task(task_id, state=const.TASK_STATE_FAILED)
+                logger.error("failed to get audio duration from Vieneu output.")
+                return None, None, None
+            return audio_file, audio_duration, None
+
         audio_file = path.join(utils.task_dir(task_id), "audio.mp3")
         sub_maker = voice.tts(
             text=video_script,
             voice_name=voice.parse_voice_name(params.voice_name),
             voice_rate=params.voice_rate,
             voice_file=audio_file,
+            voice_volume=getattr(params, "voice_volume", 1.0),
         )
         if sub_maker is None:
             sm.state.update_task(task_id, state=const.TASK_STATE_FAILED)

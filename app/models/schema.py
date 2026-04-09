@@ -89,6 +89,9 @@ class VideoParams(BaseModel):
     custom_audio_file: Optional[str] = None  # Custom audio file path, will ignore video_script and disable subtitle
     video_language: Optional[str] = ""  # auto detect
 
+    tts_server: Optional[str] = None  # e.g. azure-tts-v1, vieneu; falls back to config.ui if unset
+    vieneu_ref_audio: Optional[str] = None  # reference clip for Vieneu (local) TTS
+
     voice_name: Optional[str] = ""
     voice_volume: Optional[float] = 1.0
     voice_rate: Optional[float] = 1.0

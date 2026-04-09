@@ -1,3 +1,4 @@
+import hashlib
 import os
 import platform
 import sys
@@ -201,6 +202,35 @@ locales = utils.load_locales(i18n_dir)
 def tr(key):
     loc = locales.get(st.session_state["ui_language"], {})
     return loc.get("Translation", {}).get(key, key)
+
+
+def resolve_resource_path(relative_or_abs: str) -> str:
+    p = (relative_or_abs or "").strip()
+    if not p:
+        return ""
+    if os.path.isfile(p):
+        return os.path.abspath(p)
+    cand = os.path.join(root_dir, p)
+    if os.path.isfile(cand):
+        return os.path.abspath(cand)
+    return ""
+
+
+def preview_audio_fingerprint(
+    params: VideoParams, tts_server: str, voice_name: str, ref_audio: str
+) -> str:
+    script = (params.video_script or params.video_subject or "").strip()
+    raw = "|".join(
+        [
+            script,
+            tts_server,
+            voice_name or "",
+            str(params.voice_rate),
+            str(params.voice_volume),
+            ref_audio or "",
+        ]
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 # 创建基础设置折叠框
@@ -689,125 +719,139 @@ with middle_panel:
     with st.container(border=True):
         st.write(tr("Audio Settings"))
 
-        # 添加TTS服务器选择下拉框
-        tts_servers = [
-            ("azure-tts-v1", "Azure TTS V1"),
-            ("azure-tts-v2", "Azure TTS V2"),
-            ("siliconflow", "SiliconFlow TTS"),
-            ("gemini-tts", "Google Gemini TTS"),
+        audio_modes = [
+            ("cloud", tr("Cloud TTS")),
+            ("vieneu", tr("Vieneu Local TTS")),
         ]
-
-        # 获取保存的TTS服务器，默认为v1
-        saved_tts_server = config.ui.get("tts_server", "azure-tts-v1")
-        saved_tts_server_index = 0
-        for i, (server_value, _) in enumerate(tts_servers):
-            if server_value == saved_tts_server:
-                saved_tts_server_index = i
-                break
-
-        selected_tts_server_index = st.selectbox(
-            tr("TTS Servers"),
-            options=range(len(tts_servers)),
-            format_func=lambda x: tts_servers[x][1],
-            index=saved_tts_server_index,
+        saved_mode = config.ui.get("audio_synthesis_mode", "cloud")
+        mode_default_index = 1 if saved_mode == "vieneu" else 0
+        mode_idx = st.radio(
+            tr("Audio Synthesis Mode"),
+            options=range(len(audio_modes)),
+            format_func=lambda i: audio_modes[i][1],
+            index=mode_default_index,
+            horizontal=True,
+            key="audio_synthesis_mode_radio",
         )
+        audio_synthesis_mode = audio_modes[mode_idx][0]
+        config.ui["audio_synthesis_mode"] = audio_synthesis_mode
 
-        selected_tts_server = tts_servers[selected_tts_server_index][0]
-        config.ui["tts_server"] = selected_tts_server
+        voice_name = ""
+        selected_tts_server = "azure-tts-v1"
+        friendly_names = {}
 
-        # 根据选择的TTS服务器获取声音列表
-        filtered_voices = []
-
-        if selected_tts_server == "siliconflow":
-            # 获取硅基流动的声音列表
-            filtered_voices = voice.get_siliconflow_voices()
-        elif selected_tts_server == "gemini-tts":
-            # 获取Gemini TTS的声音列表
-            filtered_voices = voice.get_gemini_voices()
-        else:
-            # 获取Azure的声音列表
-            all_voices = voice.get_all_azure_voices(filter_locals=None)
-
-            # 根据选择的TTS服务器筛选声音
-            for v in all_voices:
-                if selected_tts_server == "azure-tts-v2":
-                    # V2版本的声音名称中包含"v2"
-                    if "V2" in v:
-                        filtered_voices.append(v)
-                else:
-                    # V1版本的声音名称中不包含"v2"
-                    if "V2" not in v:
-                        filtered_voices.append(v)
-
-        friendly_names = {
-            v: v.replace("Female", tr("Female"))
-            .replace("Male", tr("Male"))
-            .replace("Neural", "")
-            for v in filtered_voices
-        }
-
-        saved_voice_name = config.ui.get("voice_name", "")
-        saved_voice_name_index = 0
-
-        # 检查保存的声音是否在当前筛选的声音列表中
-        if saved_voice_name in friendly_names:
-            saved_voice_name_index = list(friendly_names.keys()).index(saved_voice_name)
-        else:
-            # 如果不在，则根据当前UI语言选择一个默认声音
-            for i, v in enumerate(filtered_voices):
-                if v.lower().startswith(st.session_state["ui_language"].lower()):
-                    saved_voice_name_index = i
-                    break
-
-        # 如果没有找到匹配的声音，使用第一个声音
-        if saved_voice_name_index >= len(friendly_names) and friendly_names:
-            saved_voice_name_index = 0
-
-        # 确保有声音可选
-        if friendly_names:
-            selected_friendly_name = st.selectbox(
-                tr("Speech Synthesis"),
-                options=list(friendly_names.values()),
-                index=min(saved_voice_name_index, len(friendly_names) - 1)
-                if friendly_names
-                else 0,
+        if audio_synthesis_mode == "vieneu":
+            config.ui["tts_server"] = "vieneu"
+            saved_ref = config.ui.get("vieneu_ref_audio", "")
+            ref_input = st.text_input(
+                tr("Vieneu Reference Audio"),
+                value=saved_ref,
+                key="vieneu_ref_audio_input",
+                help=tr("Vieneu Reference Audio Help"),
             )
-
-            voice_name = list(friendly_names.keys())[
-                list(friendly_names.values()).index(selected_friendly_name)
-            ]
-            params.voice_name = voice_name
-            config.ui["voice_name"] = voice_name
-        else:
-            # 如果没有声音可选，显示提示信息
-            st.warning(
-                tr(
-                    "No voices available for the selected TTS server. Please select another server."
-                )
-            )
+            config.ui["vieneu_ref_audio"] = ref_input.strip()
+            st.caption(tr("Vieneu Reference Audio Path Hint").format(root=root_dir))
             params.voice_name = ""
             config.ui["voice_name"] = ""
+        else:
+            tts_servers = [
+                ("azure-tts-v1", "Azure TTS V1"),
+                ("azure-tts-v2", "Azure TTS V2"),
+                ("siliconflow", "SiliconFlow TTS"),
+                ("gemini-tts", "Google Gemini TTS"),
+            ]
 
-        # 只有在有声音可选时才显示试听按钮
-        if friendly_names and st.button(tr("Play Voice")):
-            play_content = params.video_subject
-            if not play_content:
-                play_content = params.video_script
-            if not play_content:
-                play_content = tr("Voice Example")
-            with st.spinner(tr("Synthesizing Voice")):
-                temp_dir = utils.storage_dir("temp", create=True)
-                audio_file = os.path.join(temp_dir, f"tmp-voice-{str(uuid4())}.mp3")
-                sub_maker = voice.tts(
-                    text=play_content,
-                    voice_name=voice_name,
-                    voice_rate=params.voice_rate,
-                    voice_file=audio_file,
-                    voice_volume=params.voice_volume,
+            saved_tts_server = config.ui.get("tts_server", "azure-tts-v1")
+            if saved_tts_server == "vieneu":
+                saved_tts_server = "azure-tts-v1"
+            saved_tts_server_index = 0
+            for i, (server_value, _) in enumerate(tts_servers):
+                if server_value == saved_tts_server:
+                    saved_tts_server_index = i
+                    break
+
+            selected_tts_server_index = st.selectbox(
+                tr("TTS Servers"),
+                options=range(len(tts_servers)),
+                format_func=lambda x: tts_servers[x][1],
+                index=saved_tts_server_index,
+            )
+
+            selected_tts_server = tts_servers[selected_tts_server_index][0]
+            config.ui["tts_server"] = selected_tts_server
+
+            filtered_voices = []
+
+            if selected_tts_server == "siliconflow":
+                filtered_voices = voice.get_siliconflow_voices()
+            elif selected_tts_server == "gemini-tts":
+                filtered_voices = voice.get_gemini_voices()
+            else:
+                all_voices = voice.get_all_azure_voices(filter_locals=None)
+
+                for v in all_voices:
+                    if selected_tts_server == "azure-tts-v2":
+                        if "V2" in v:
+                            filtered_voices.append(v)
+                    else:
+                        if "V2" not in v:
+                            filtered_voices.append(v)
+
+            friendly_names = {
+                v: v.replace("Female", tr("Female"))
+                .replace("Male", tr("Male"))
+                .replace("Neural", "")
+                for v in filtered_voices
+            }
+
+            saved_voice_name = config.ui.get("voice_name", "")
+            saved_voice_name_index = 0
+
+            if saved_voice_name in friendly_names:
+                saved_voice_name_index = list(friendly_names.keys()).index(
+                    saved_voice_name
                 )
-                # if the voice file generation failed, try again with a default content.
-                if not sub_maker:
-                    play_content = "This is a example voice. if you hear this, the voice synthesis failed with the original content."
+            else:
+                for i, v in enumerate(filtered_voices):
+                    if v.lower().startswith(st.session_state["ui_language"].lower()):
+                        saved_voice_name_index = i
+                        break
+
+            if saved_voice_name_index >= len(friendly_names) and friendly_names:
+                saved_voice_name_index = 0
+
+            if friendly_names:
+                selected_friendly_name = st.selectbox(
+                    tr("Speech Synthesis"),
+                    options=list(friendly_names.values()),
+                    index=min(saved_voice_name_index, len(friendly_names) - 1)
+                    if friendly_names
+                    else 0,
+                )
+
+                voice_name = list(friendly_names.keys())[
+                    list(friendly_names.values()).index(selected_friendly_name)
+                ]
+                params.voice_name = voice_name
+                config.ui["voice_name"] = voice_name
+            else:
+                st.warning(
+                    tr(
+                        "No voices available for the selected TTS server. Please select another server."
+                    )
+                )
+                params.voice_name = ""
+                config.ui["voice_name"] = ""
+
+            if friendly_names and st.button(tr("Play Voice")):
+                play_content = params.video_subject
+                if not play_content:
+                    play_content = params.video_script
+                if not play_content:
+                    play_content = tr("Voice Example")
+                with st.spinner(tr("Synthesizing Voice")):
+                    temp_dir = utils.storage_dir("temp", create=True)
+                    audio_file = os.path.join(temp_dir, f"tmp-voice-{str(uuid4())}.mp3")
                     sub_maker = voice.tts(
                         text=play_content,
                         voice_name=voice_name,
@@ -815,57 +859,63 @@ with middle_panel:
                         voice_file=audio_file,
                         voice_volume=params.voice_volume,
                     )
+                    if not sub_maker:
+                        play_content = "This is a example voice. if you hear this, the voice synthesis failed with the original content."
+                        sub_maker = voice.tts(
+                            text=play_content,
+                            voice_name=voice_name,
+                            voice_rate=params.voice_rate,
+                            voice_file=audio_file,
+                            voice_volume=params.voice_volume,
+                        )
 
-                if sub_maker and os.path.exists(audio_file):
-                    st.audio(audio_file, format="audio/mp3")
-                    if os.path.exists(audio_file):
-                        os.remove(audio_file)
+                    if sub_maker and os.path.exists(audio_file):
+                        st.audio(audio_file, format="audio/mp3")
+                        if os.path.exists(audio_file):
+                            os.remove(audio_file)
 
-        # 当选择V2版本或者声音是V2声音时，显示服务区域和API key输入框
-        if selected_tts_server == "azure-tts-v2" or (
-            voice_name and voice.is_azure_v2_voice(voice_name)
-        ):
-            saved_azure_speech_region = config.azure.get("speech_region", "")
-            saved_azure_speech_key = config.azure.get("speech_key", "")
-            azure_speech_region = st.text_input(
-                tr("Speech Region"),
-                value=saved_azure_speech_region,
-                key="azure_speech_region_input",
-            )
-            azure_speech_key = st.text_input(
-                tr("Speech Key"),
-                value=saved_azure_speech_key,
-                type="password",
-                key="azure_speech_key_input",
-            )
-            config.azure["speech_region"] = azure_speech_region
-            config.azure["speech_key"] = azure_speech_key
+            if selected_tts_server == "azure-tts-v2" or (
+                voice_name and voice.is_azure_v2_voice(voice_name)
+            ):
+                saved_azure_speech_region = config.azure.get("speech_region", "")
+                saved_azure_speech_key = config.azure.get("speech_key", "")
+                azure_speech_region = st.text_input(
+                    tr("Speech Region"),
+                    value=saved_azure_speech_region,
+                    key="azure_speech_region_input",
+                )
+                azure_speech_key = st.text_input(
+                    tr("Speech Key"),
+                    value=saved_azure_speech_key,
+                    type="password",
+                    key="azure_speech_key_input",
+                )
+                config.azure["speech_region"] = azure_speech_region
+                config.azure["speech_key"] = azure_speech_key
 
-        # 当选择硅基流动时，显示API key输入框和说明信息
-        if selected_tts_server == "siliconflow" or (
-            voice_name and voice.is_siliconflow_voice(voice_name)
-        ):
-            saved_siliconflow_api_key = config.siliconflow.get("api_key", "")
+            if selected_tts_server == "siliconflow" or (
+                voice_name and voice.is_siliconflow_voice(voice_name)
+            ):
+                saved_siliconflow_api_key = config.siliconflow.get("api_key", "")
 
-            siliconflow_api_key = st.text_input(
-                tr("SiliconFlow API Key"),
-                value=saved_siliconflow_api_key,
-                type="password",
-                key="siliconflow_api_key_input",
-            )
+                siliconflow_api_key = st.text_input(
+                    tr("SiliconFlow API Key"),
+                    value=saved_siliconflow_api_key,
+                    type="password",
+                    key="siliconflow_api_key_input",
+                )
 
-            # 显示硅基流动的说明信息
-            st.info(
-                tr("SiliconFlow TTS Settings")
-                + ":\n"
-                + "- "
-                + tr("Speed: Range [0.25, 4.0], default is 1.0")
-                + "\n"
-                + "- "
-                + tr("Volume: Uses Speech Volume setting, default 1.0 maps to gain 0")
-            )
+                st.info(
+                    tr("SiliconFlow TTS Settings")
+                    + ":\n"
+                    + "- "
+                    + tr("Speed: Range [0.25, 4.0], default is 1.0")
+                    + "\n"
+                    + "- "
+                    + tr("Volume: Uses Speech Volume setting, default 1.0 maps to gain 0")
+                )
 
-            config.siliconflow["api_key"] = siliconflow_api_key
+                config.siliconflow["api_key"] = siliconflow_api_key
 
         params.voice_volume = st.selectbox(
             tr("Speech Volume"),
@@ -878,6 +928,93 @@ with middle_panel:
             options=[0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5, 1.8, 2.0],
             index=2,
         )
+
+        preview_dir = utils.storage_dir("temp", create=True)
+        preview_mp3 = os.path.join(preview_dir, "webui_audio_preview.mp3")
+        preview_wav = os.path.join(preview_dir, "webui_audio_preview.wav")
+
+        if st.button(tr("Generate Audio Preview"), key="btn_generate_audio_preview"):
+            tts_content = (params.video_script or params.video_subject or "").strip()
+            if not tts_content:
+                st.warning(tr("Need script or subject for audio preview"))
+            elif audio_synthesis_mode == "vieneu":
+                ref_path = resolve_resource_path(config.ui.get("vieneu_ref_audio", ""))
+                if not ref_path:
+                    st.error(tr("Vieneu reference audio file not found"))
+                else:
+                    with st.spinner(tr("Synthesizing Voice")):
+                        ok = voice.vieneu_synthesize(
+                            tts_content, ref_path, preview_wav
+                        )
+                    if ok:
+                        fp = preview_audio_fingerprint(
+                            params, "vieneu", "", ref_path
+                        )
+                        st.session_state["audio_preview_path"] = preview_wav
+                        st.session_state["audio_preview_fingerprint"] = fp
+                        st.success(tr("Audio preview generated"))
+                    else:
+                        st.error(tr("Audio preview failed"))
+            elif not friendly_names or not voice_name:
+                st.warning(
+                    tr(
+                        "No voices available for the selected TTS server. Please select another server."
+                    )
+                )
+            else:
+                ok_file = preview_mp3
+                sub_maker = None
+                with st.spinner(tr("Synthesizing Voice")):
+                    sub_maker = voice.tts(
+                        text=tts_content,
+                        voice_name=voice_name,
+                        voice_rate=params.voice_rate,
+                        voice_file=ok_file,
+                        voice_volume=params.voice_volume,
+                    )
+                    if not sub_maker:
+                        tts_content = "This is a example voice. if you hear this, the voice synthesis failed with the original content."
+                        sub_maker = voice.tts(
+                            text=tts_content,
+                            voice_name=voice_name,
+                            voice_rate=params.voice_rate,
+                            voice_file=ok_file,
+                            voice_volume=params.voice_volume,
+                        )
+                if sub_maker and os.path.isfile(ok_file):
+                    fp = preview_audio_fingerprint(
+                        params, selected_tts_server, voice_name, ""
+                    )
+                    st.session_state["audio_preview_path"] = ok_file
+                    st.session_state["audio_preview_fingerprint"] = fp
+                    st.success(tr("Audio preview generated"))
+                else:
+                    st.error(tr("Audio preview failed"))
+
+        if audio_synthesis_mode == "vieneu":
+            ref_for_fp = resolve_resource_path(config.ui.get("vieneu_ref_audio", ""))
+            current_preview_fp = preview_audio_fingerprint(
+                params, "vieneu", "", ref_for_fp
+            )
+            params.tts_server = "vieneu"
+            params.vieneu_ref_audio = ref_for_fp or None
+        else:
+            current_preview_fp = preview_audio_fingerprint(
+                params, selected_tts_server, voice_name, ""
+            )
+            params.tts_server = selected_tts_server
+            params.vieneu_ref_audio = None
+
+        prev_audio = st.session_state.get("audio_preview_path")
+        prev_fp = st.session_state.get("audio_preview_fingerprint")
+        if (
+            prev_audio
+            and os.path.isfile(prev_audio)
+            and prev_fp == current_preview_fp
+        ):
+            _fmt = "audio/wav" if prev_audio.lower().endswith(".wav") else "audio/mpeg"
+            st.audio(prev_audio, format=_fmt)
+            st.caption(tr("Audio preview reuse hint"))
 
         bgm_options = [
             (tr("No Background Music"), ""),
@@ -1048,6 +1185,26 @@ start_button = st.button(tr("Generate Video"), use_container_width=True, type="p
 if start_button:
     config.save_config()
     task_id = str(uuid4())
+
+    _prev_audio = st.session_state.get("audio_preview_path")
+    _prev_fp = st.session_state.get("audio_preview_fingerprint")
+    _mode = config.ui.get("audio_synthesis_mode", "cloud")
+    if _mode == "vieneu":
+        _ref_fp = resolve_resource_path(config.ui.get("vieneu_ref_audio", ""))
+        _v_fp = preview_audio_fingerprint(params, "vieneu", "", _ref_fp)
+    else:
+        _ts = params.tts_server or config.ui.get("tts_server", "azure-tts-v1")
+        _vn = params.voice_name or ""
+        _v_fp = preview_audio_fingerprint(params, _ts, _vn, "")
+    if (
+        _prev_audio
+        and _prev_fp == _v_fp
+        and os.path.isfile(_prev_audio)
+    ):
+        params.custom_audio_file = _prev_audio
+    else:
+        params.custom_audio_file = None
+
     if not params.video_subject and not params.video_script:
         st.error(tr("Video Script and Subject Cannot Both Be Empty"))
         scroll_to_bottom()

@@ -3,7 +3,7 @@ import math
 import os
 import re
 from datetime import datetime
-from typing import Union
+from typing import Optional, Union
 from xml.sax.saxutils import unescape
 
 import edge_tts
@@ -1840,35 +1840,67 @@ def _get_audio_duration_from_submaker(sub_maker: SubMaker):
         return 0.0
     return legacy_offsets[-1][1] / 10000000
 
-def _get_audio_duration_from_mp3(mp3_file: str) -> float:
-    """
-    获取MP3音频时长
-    """
-    if not os.path.exists(mp3_file):
-        logger.error(f"MP3 file does not exist: {mp3_file}")
+def _get_audio_duration_from_file(audio_file: str) -> float:
+    if not os.path.exists(audio_file):
+        logger.error(f"Audio file does not exist: {audio_file}")
+        return 0.0
+    try:
+        with AudioFileClip(audio_file) as audio:
+            return audio.duration
+    except Exception as e:
+        logger.error(f"Failed to get audio duration: {str(e)}")
         return 0.0
 
-    try:
-        # Use moviepy to get the duration of the MP3 file
-        with AudioFileClip(mp3_file) as audio:
-            return audio.duration  # Duration in seconds
-    except Exception as e:
-        logger.error(f"Failed to get audio duration from MP3: {str(e)}")
-        return 0.0
+
+def _get_audio_duration_from_mp3(mp3_file: str) -> float:
+    """获取MP3音频时长（与通用文件读取共用实现）。"""
+    return _get_audio_duration_from_file(mp3_file)
+
 
 def get_audio_duration(target: Union[str, SubMaker]) -> float:
     """
     获取音频时长
     如果是SubMaker对象，则从SubMaker中获取时长
-    如果是MP3文件，则从MP3文件中获取时长
+    如果是音频文件路径，则用 moviepy 读取时长（支持 mp3、wav 等）
     """
     if isinstance(target, SubMaker):
         return _get_audio_duration_from_submaker(target)
-    elif isinstance(target, str) and target.endswith(".mp3"):
-        return _get_audio_duration_from_mp3(target)
+    elif isinstance(target, str) and os.path.isfile(target):
+        return _get_audio_duration_from_file(target)
     else:
         logger.error(f"Invalid target type: {type(target)}")
         return 0.0
+
+
+def vieneu_synthesize(text: str, ref_audio: Optional[str], output_path: str) -> bool:
+    """
+    使用 Vieneu（默认 turbo）生成本地语音，写入 WAV（24kHz，与库一致）。
+    无字幕时间轴返回；与 custom_audio 一样走 whisper/edge 字幕链路。
+    """
+    try:
+        from vieneu import Vieneu
+    except ImportError:
+        logger.error("vieneu is not installed. Install with: pip install vieneu")
+        return False
+    text = (text or "").strip()
+    if not text:
+        logger.error("vieneu_synthesize: empty text")
+        return False
+    try:
+        engine = Vieneu()
+        kwargs = {}
+        if ref_audio and os.path.isfile(ref_audio):
+            kwargs["ref_audio"] = ref_audio
+        audio = engine.infer(text=text, **kwargs)
+        if audio is None or (hasattr(audio, "__len__") and len(audio) == 0):
+            logger.error("vieneu_synthesize: empty audio from infer")
+            return False
+        ensure_file_path_exists(output_path)
+        engine.save(audio, output_path)
+        return True
+    except Exception as e:
+        logger.exception(f"vieneu_synthesize failed: {e}")
+        return False
 
 if __name__ == "__main__":
     voice_name = "zh-CN-XiaoxiaoMultilingualNeural-V2-Female"
