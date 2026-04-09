@@ -71,6 +71,8 @@ class VideoParams(BaseModel):
     """
 
     video_subject: str
+    video_tone: Optional[str] = ""
+    video_duration: Optional[str] = ""
     video_script: str = ""  # Script used to generate the video
     video_terms: Optional[str | list] = None  # Keywords used to generate the video
     video_aspect: Optional[VideoAspect] = VideoAspect.portrait.value
@@ -145,13 +147,17 @@ class VideoScriptParams:
     {
       "video_subject": "春天的花海",
       "video_language": "",
-      "paragraph_number": 1
+      "paragraph_number": 1,
+      "video_tone": "",
+      "video_duration": ""
     }
     """
 
     video_subject: Optional[str] = "春天的花海"
     video_language: Optional[str] = ""
     paragraph_number: Optional[int] = 1
+    video_tone: Optional[str] = ""
+    video_duration: Optional[str] = ""
 
 
 class VideoTermsParams:

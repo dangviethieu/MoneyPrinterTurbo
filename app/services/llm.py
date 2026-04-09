@@ -384,8 +384,30 @@ def _generate_response(prompt: str) -> str:
 
 
 def generate_script(
-    video_subject: str, language: str = "", paragraph_number: int = 1
+    video_subject: str,
+    language: str = "",
+    paragraph_number: int = 1,
+    video_tone: str = "",
+    video_duration: str = "",
 ) -> str:
+    duration_map = {
+        "30s": "approximately 30 seconds (about 75-80 words)",
+        "1m": "approximately 1 minute (about 150-160 words)",
+        "1m30s": "approximately 1 minute 30 seconds (about 225-240 words)",
+        "2m": "approximately 2 minutes (about 300-320 words)",
+        "3m": "approximately 3 minutes (about 450-480 words)",
+        "10m": "approximately 10 minutes (about 1500-1600 words)",
+        "30m": "approximately 30 minutes (about 4500-4800 words)",
+    }
+
+    tone_instruction = ""
+    if video_tone and video_tone != "neutral":
+        tone_instruction = f"\n9. the tone of the script must be {video_tone}."
+
+    duration_instruction = ""
+    if video_duration and video_duration in duration_map:
+        duration_instruction = f"\n- target duration: {duration_map[video_duration]}"
+
     prompt = f"""
 # Role: Video Script Generator
 
@@ -400,11 +422,12 @@ Generate a script for a video, depending on the subject of the video.
 5. only return the raw content of the script.
 6. do not include "voiceover", "narrator" or similar indicators of what should be spoken at the beginning of each paragraph or line.
 7. you must not mention the prompt, or anything about the script itself. also, never talk about the amount of paragraphs or lines. just write the script.
-8. respond in the same language as the video subject.
+8. respond in the same language as the video subject.{tone_instruction}
+9. write with clear phrasing and natural flow; use punctuation (commas, periods, question marks, etc.) and paragraph breaks appropriately to match tone and meaning.
 
 # Initialization:
 - video subject: {video_subject}
-- number of paragraphs: {paragraph_number}
+- number of paragraphs: {paragraph_number}{duration_instruction}
 """.strip()
     if language:
         prompt += f"\n- language: {language}"

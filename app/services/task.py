@@ -21,6 +21,8 @@ def generate_script(task_id, params):
             video_subject=params.video_subject,
             language=params.video_language,
             paragraph_number=params.paragraph_number,
+            video_tone=getattr(params, "video_tone", ""),
+            video_duration=getattr(params, "video_duration", ""),
         )
     else:
         logger.debug(f"video script: \n{video_script}")

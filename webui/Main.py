@@ -499,6 +499,43 @@ with left_panel:
             key="video_subject_input",
         ).strip()
 
+        video_tones = [
+            (tr("Tone: Neutral"), "neutral"),
+            (tr("Tone: Formal"), "formal"),
+            (tr("Tone: Friendly"), "friendly"),
+            (tr("Tone: Humorous"), "humorous"),
+            (tr("Tone: Serious"), "serious"),
+            (tr("Tone: Inspirational"), "inspirational"),
+            (tr("Tone: Optimistic"), "optimistic"),
+            (tr("Tone: Pessimistic"), "pessimistic"),
+            (tr("Tone: Enthusiastic"), "enthusiastic"),
+            (tr("Tone: Sarcastic"), "sarcastic"),
+        ]
+        selected_tone_index = st.selectbox(
+            tr("Video Tone"),
+            index=0,
+            options=range(len(video_tones)),
+            format_func=lambda x: video_tones[x][0],
+        )
+        params.video_tone = video_tones[selected_tone_index][1]
+
+        video_durations = [
+            (tr("Duration: 30s"), "30s"),
+            (tr("Duration: 1m"), "1m"),
+            (tr("Duration: 1m30s"), "1m30s"),
+            (tr("Duration: 2m"), "2m"),
+            (tr("Duration: 3m"), "3m"),
+            (tr("Duration: 10m"), "10m"),
+            (tr("Duration: 30m"), "30m"),
+        ]
+        selected_duration_index = st.selectbox(
+            tr("Video Duration"),
+            index=0,
+            options=range(len(video_durations)),
+            format_func=lambda x: video_durations[x][0],
+        )
+        params.video_duration = video_durations[selected_duration_index][1]
+
         video_languages = [
             (tr("Auto Detect"), ""),
         ]
@@ -522,7 +559,10 @@ with left_panel:
         ):
             with st.spinner(tr("Generating Video Script and Keywords")):
                 script = llm.generate_script(
-                    video_subject=params.video_subject, language=params.video_language
+                    video_subject=params.video_subject,
+                    language=params.video_language,
+                    video_tone=params.video_tone,
+                    video_duration=params.video_duration,
                 )
                 terms = llm.generate_terms(params.video_subject, script)
                 if "Error: " in script:
